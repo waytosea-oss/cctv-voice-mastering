@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+out/
+_tmp/
+_tts_lines/
+*.egg-info/
