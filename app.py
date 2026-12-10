@@ -72,6 +72,11 @@ HTML_PAGE = """<!doctype html>
   .out-card { background: var(--card2); border: 1px solid var(--line); border-radius: 11px; padding: 13px 15px; margin-bottom: 12px; }
   .out-card h3 { margin: 0 0 8px; font-size: 14px; color: var(--silk); display: flex; justify-content: space-between; }
   .out-card audio { width: 100%; height: 36px; }
+  .plan-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; font-size: 12.5px; }
+  .plan-row { display: grid; grid-template-columns: 42px 1fr auto; gap: 8px; align-items: baseline; background: #191612; border: 1px solid #302a21; border-radius: 7px; padding: 6px 9px; }
+  .plan-id { color: var(--gold); font-weight: 700; font-family: ui-monospace, monospace; }
+  .plan-meta { color: var(--muted); white-space: nowrap; font-size: 11.5px; }
+  .plan-meta b { color: var(--grn); font-weight: 600; }
   .dl-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .dl-btn { text-decoration: none; background: #2c261d; color: var(--silk); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }
   .dl-btn.primary { background: var(--gold); color: #13110e; border-color: var(--gold); }
@@ -100,7 +105,7 @@ HTML_PAGE = """<!doctype html>
       </div>
 
       <div id="boxTts">
-        <textarea id="scriptInput" placeholder="每行一句（建议 14–28 字），空行代表换镜留 1.35s 呼吸气口..."></textarea>
+        <textarea id="scriptInput" placeholder="直接粘贴整段中文文案即可（无需 AI Agent、无需手动分行，系统会自动按句号/逗号拆句留气口；空行代表换镜大留白）..."></textarea>
       </div>
       <div id="boxWav" style="display:none;" class="field">
         <label>上传自己录制的干声或商用 TTS 音频（.wav / .mp3）</label>
@@ -144,6 +149,10 @@ HTML_PAGE = """<!doctype html>
           <h3><span>🎬 配乐自动闪避成片混音（mix_master.wav）</span><span id="mMeta" style="color:var(--muted);font-size:12px;">待生成</span></h3>
           <audio id="audMix" controls></audio>
         </div>
+        <div class="out-card" id="planCard" style="display:none;">
+          <h3><span>🎛️ 自动拆句与呼吸气口明细（纯本地规则解算 · 无需 AI Agent）</span><span id="pMeta" style="color:var(--muted);font-size:12px;"></span></h3>
+          <div class="plan-list" id="planList"></div>
+        </div>
         <div class="dl-row" id="dlRow"></div>
       </div>
 
@@ -181,6 +190,13 @@ function selectPreset(k) {
   });
   const p = presetsData[k];
   if (!p) return;
+  const defDuck = (p.duck_db_default !== undefined && p.duck_db_default !== null) ? p.duck_db_default : -7.5;
+  const duckSlider = document.getElementById('duckSlider');
+  const duckVal = document.getElementById('duckVal');
+  if (duckSlider && duckVal) {
+    duckSlider.value = defDuck;
+    duckVal.textContent = Number(defDuck).toFixed(1);
+  }
   const eqStr = p.eq.map(e => `${e[0]}Hz (${e[1] > 0 ? '+' : ''}${e[1]}dB)`).join(' · ');
   document.getElementById('chainInfo').innerHTML =
     `<b>当前预设：${p.label}</b><br/>` +
@@ -238,6 +254,19 @@ async function runMastering() {
       document.getElementById('mMeta').textContent = data.mix_metrics || `${data.duration_s}s`;
     } else {
       document.getElementById('mixCard').style.display = 'none';
+    }
+    const planCard = document.getElementById('planCard');
+    const planList = document.getElementById('planList');
+    if (Array.isArray(data.timeline_lines) && data.timeline_lines.length > 0) {
+      planCard.style.display = 'block';
+      document.getElementById('pMeta').textContent = `自动切分 ${data.timeline_lines.length} 个气口意群`;
+      planList.innerHTML = data.timeline_lines.map((ln, idx) => {
+        const isLast = idx === data.timeline_lines.length - 1;
+        const gapTxt = isLast ? `片尾余韵 ${ln.gap_after_s}s` : `气口 +${ln.gap_after_s}s`;
+        return `<div class="plan-row"><span class="plan-id">${ln.id}</span><span>${ln.text}</span><span class="plan-meta">${ln.rate}/${ln.pitch} · ${ln.dur_s.toFixed(2)}s · <b>${gapTxt}</b></span></div>`;
+      }).join('');
+    } else {
+      planCard.style.display = 'none';
     }
     const dl = document.getElementById('dlRow');
     dl.innerHTML = `<a class="dl-btn primary" href="${data.urls.zip}" download>📦 打包下载全套母带 (.zip)</a>` +
